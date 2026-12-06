@@ -66,6 +66,24 @@ $client = new WebmasterClient(
 $orderBy = getOrderBy($args['sort']);
 $data = $client->getPopularQueries($args['dateFrom'], $args['dateTo'], 500, $orderBy);
 
+// API Вебмастера отдаёт только последние две недели по дням (правый край отстаёт на ~4 дня).
+// Отчёт подписываем фактическим окном, а запрошенное показываем рядом — чтобы не выдавать
+// две недели за месяц и чтобы пустой ответ не выглядел как «запросов нет».
+$actualFrom = (string)($data['date_from'] ?? '');
+$actualTo = (string)($data['date_to'] ?? '');
+$windowNote = '';
+if ($actualFrom !== '' && $actualTo !== '') {
+    if ($actualFrom !== $args['dateFrom'] || $actualTo !== $args['dateTo']) {
+        $windowNote = "Запрошен период {$args['dateFrom']} — {$args['dateTo']}, но API Вебмастера отдаёт данные "
+            . "только за последние две недели; отчёт построен по фактическому окну {$actualFrom} — {$actualTo}.";
+    }
+} else {
+    $windowNote = "API не вернул данных за запрошенный период {$args['dateFrom']} — {$args['dateTo']} "
+        . "(данные доступны только за последние две недели).";
+}
+$reportFrom = $actualFrom !== '' ? $actualFrom : $args['dateFrom'];
+$reportTo = $actualTo !== '' ? $actualTo : $args['dateTo'];
+
 $queries = [];
 foreach ($data['queries'] ?? [] as $item) {
     $indicators = $item['indicators'] ?? [];
@@ -102,6 +120,9 @@ $displayName = $args['site'] ?? ($config['default_host'] ?? $actualHostId);
 echo "\n  Папка отчета: yandex_webmaster_reports/" . basename($reportPath) . "\n";
 echo "  Сайт: $displayName\n";
 echo "  Период: {$args['dateFrom']} — {$args['dateTo']}\n";
+if ($windowNote !== '') {
+    echo "  Внимание: $windowNote\n";
+}
 echo "  Сортировка: {$args['sort']} ({$args['order']})\n";
 if ($args['limit'] !== null) {
     echo "  Лимит: топ {$args['limit']}\n";
@@ -109,7 +130,11 @@ if ($args['limit'] !== null) {
 echo "\n";
 
 WebmasterClient::saveCsv($queries, "$reportPath/yandex_webmaster_queries_$timestamp.csv");
-WebmasterClient::saveMarkdown($queries, "$reportPath/yandex_webmaster_queries_$timestamp.md", "Поисковые запросы", $args['dateFrom'], $args['dateTo']);
+$mdPath = "$reportPath/yandex_webmaster_queries_$timestamp.md";
+WebmasterClient::saveMarkdown($queries, $mdPath, "Поисковые запросы", $reportFrom, $reportTo);
+if ($windowNote !== '') {
+    file_put_contents($mdPath, "\n_{$windowNote}_\n", FILE_APPEND);
+}
 
 echo "  Создано файлов:\n";
 echo "    - yandex_webmaster_queries_$timestamp.csv\n";
